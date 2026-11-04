@@ -194,6 +194,20 @@ h3 { font-size: 1.08rem; }
 .tag.accent { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .tag.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
 
+.id-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+.id-form input {
+    font: inherit;
+    font-size: 1rem;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    width: 12em;
+    max-width: 100%;
+}
+.id-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ==========================================
    横長レイアウト用のグリッド
    ========================================== */

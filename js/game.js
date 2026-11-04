@@ -15,13 +15,13 @@ const STEP_UP = 10;
 const MIN_DELAY = 2000;
 const MAX_DELAY = 12000;
 
-// Step 1（静寂時の基準聴力測定）で保存した閾値。未測定なら null。
+// STEP 2（静寂下の聴力測定）で保存した閾値。未測定なら null。
 function loadBaseThresholdDB() {
     const db = parseFloat(localStorage.getItem('userBaseThresholdDB'));
     return Number.isFinite(db) ? db : null;
 }
 
-// Step 1 で確定した dB から始める。閾値 + 20 dB では被験者によって大きすぎる。
+// STEP 2 で確定した dB から始める。閾値 + 20 dB では被験者によって大きすぎる。
 function initialDB() {
     if (baseThresholdDB === null) return FALLBACK_START_DB;
     return Math.max(MIN_DB, Math.min(MAX_DB, baseThresholdDB));
@@ -279,6 +279,8 @@ let keystrokes = 0;
 let blockStart = 0;
 let blockDeadline = 0;
 let soundStartTime = 0;
+// 鳴っている提示音。参照がないと Safari などで GC に回収され、途中で止まることがある。
+let activeTone = null;
 let lastSuccessDB = null;
 let hitCount = 0;
 let hitRtSum = 0;
@@ -329,13 +331,11 @@ const els = {
     phaseStep: document.getElementById('phaseStep'),
     progressLabel: document.getElementById('progressLabel'),
     dispProgress: document.getElementById('dispProgress'),
-    dispCurrentVol: document.getElementById('dispCurrentVol'),
     dispKpm: document.getElementById('dispKpm'),
     typingArea: document.getElementById('typingArea'),
     listenMessage: document.getElementById('listenMessage'),
     romajiDisplay: document.getElementById('romajiDisplay'),
     japaneseDisplay: document.getElementById('japaneseDisplay'),
-    hearingFeedback: document.getElementById('hearingFeedback'),
     resultTitle: document.getElementById('resultTitle'),
     resKpm: document.getElementById('resKpm'),
     resHits: document.getElementById('resHits'),
@@ -345,6 +345,7 @@ const els = {
 };
 
 window.onload = async () => {
+    if (!UI.requireParticipant()) return;
     renderFlow(els.setupFlow, null);
     try {
         initAudio();
@@ -477,7 +478,15 @@ function startBlock() {
     const typingOn = phase.kind !== 'sound';
     els.typingArea.classList.toggle('hidden', !typingOn);
     els.listenMessage.classList.toggle('hidden', phase.kind !== 'sound');
-    els.progressLabel.textContent = phase.kind === 'dual' ? '鳴った音' : '残り時間';
+    // 本番では提示音の回数と進捗バーを出さない。回数が増える瞬間で、音が鳴ったと分かるため。
+    const showProgress = phase.kind !== 'dual';
+    els.dispProgress.parentElement.classList.toggle('hidden', !showProgress);
+    els.progressFill.parentElement.classList.toggle('hidden', !showProgress);
+    els.progressLabel.textContent = '残り時間';
+    // 本番では打鍵速度と操作の案内も出さない。画面に残すのはお題だけにする。
+    const isDual = phase.kind === 'dual';
+    els.dispKpm.closest('.game-header').classList.toggle('hidden', isDual);
+    els.playGuide.classList.toggle('hidden', isDual);
     setPlayGuide(phase);
     if (typingOn) nextWord();
     if (phase.kind !== 'typing') playNoiseLoop();
@@ -509,10 +518,8 @@ function setPlayGuide(phase) {
     els.guideKey.classList.toggle('hidden', !noiseOn);
     if (phase.kind === 'typing') {
         els.guideText.innerHTML = '提示音は鳴りません<span>表示された語をローマ字で入力し続けてください</span>';
-    } else if (phase.kind === 'sound') {
-        els.guideText.innerHTML = '雑音を再生中<span>提示音に気づいたらスペースキー。打鍵はありません</span>';
     } else {
-        els.guideText.innerHTML = '雑音を再生中<span>打鍵を続けながら、提示音に気づいたらスペースキー</span>';
+        els.guideText.innerHTML = '雑音を再生中<span>提示音に気づいたらスペースキー。打鍵はありません</span>';
     }
 }
 
@@ -572,6 +579,12 @@ function playSoundEffect() {
     osc.frequency.value = TONE.FREQ;
     gain.gain.value = TONE.dbToGain(currentDB);
     osc.connect(gain).connect(audioCtx.destination);
+    activeTone = { osc, gain };
+    osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+        if (activeTone && activeTone.osc === osc) activeTone = null;
+    };
     soundStartTime = performance.now();
     osc.start();
     osc.stop(audioCtx.currentTime + TONE.DURATION_SEC);
@@ -605,20 +618,15 @@ function handleHearingResult(outcome, reactionTime) {
         hitRtSum += reactionTime;
         lastSuccessDB = presentedDb;
         currentDB = Math.max(MIN_DB, currentDB - STEP_DOWN);
-        showFeedback(`正答　${Math.round(reactionTime)} ms`
-            + `<br><span style="font-size:0.8rem;font-weight:400;">次の提示音は ${STEP_DOWN} dB 小さくなります</span>`,
-            true, 1000, afterFeedback);
+        holdAfterResponse(1000, afterResponse);
         return;
     }
 
     currentDB = Math.min(MAX_DB, currentDB + STEP_UP);
-    const head = outcome === 'false_alarm' ? '誤反応（提示音なし）' : '聞き逃し';
-    const label = `${head}<br><span style="font-size:0.8rem;font-weight:400;">`
-        + `次の提示音は ${STEP_UP} dB 大きくなります</span>`;
-    showFeedback(label, false, 2000, afterFeedback);
+    holdAfterResponse(2000, afterResponse);
 }
 
-function afterFeedback() {
+function afterResponse() {
     if (!blockActive) return;
     const phase = currentPhase();
     if (phase.kind === 'dual' && soundsPlayed >= DUAL_TRIALS) {
@@ -632,13 +640,11 @@ function afterFeedback() {
     scheduleNextSound();
 }
 
-function showFeedback(html, good, ms, thenFn) {
+// 成否は画面に出さない。打鍵中の視覚情報を増やさないため。
+// 以前の表示時間（正答 1 秒、ミス 2 秒）だけ待ち、そのあいだのスペースは数えない。
+function holdAfterResponse(ms, thenFn) {
     responseLock = true;
-    const fb = els.hearingFeedback;
-    fb.innerHTML = html;
-    fb.className = 'feedback-visible ' + (good ? 'fb-good' : 'fb-miss');
     setTimeout(() => {
-        fb.className = 'feedback-hidden';
         responseLock = false;
         thenFn();
     }, ms);
@@ -731,7 +737,7 @@ function renderWord() {
 
 function checkTyping(key) {
     // responseLock はスペースの二重入力を防ぐためのもの。
-    // 二重課題ではフィードバック表示中もタイピングを止めない。
+    // 二重課題では反応後の間（正答 1 秒、ミス 2 秒）もタイピングを止めない。
     if (!blockActive || !typingState) return;
     const phase = currentPhase();
     if (phase.kind === 'sound') return;
@@ -748,11 +754,7 @@ function updateHud() {
     const phase = currentPhase();
     const elapsedMin = Math.max((performance.now() - blockStart) / 60000, 1 / 60);
     els.dispKpm.textContent = phase.kind === 'sound' ? '—' : (keystrokes / elapsedMin).toFixed(1);
-    els.dispCurrentVol.textContent = phase.kind === 'typing' ? '—' : `${currentDB} dB`;
-    if (phase.kind === 'dual') {
-        els.dispProgress.textContent = `${soundsPlayed} / ${DUAL_TRIALS}`;
-        els.progressFill.style.width = `${(soundsPlayed / DUAL_TRIALS) * 100}%`;
-    } else {
+    if (phase.kind !== 'dual') {
         const left = Math.max(0, blockDeadline - performance.now());
         const sec = Math.ceil(left / 1000);
         els.dispProgress.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -800,14 +802,21 @@ function downloadCsv() {
             trialRows.push([p.id, t.trialNumber, t.targetDB, result, t.reactionTime, t.elapsedMs, t.keystrokes].join(','));
         });
     });
-    const csv = ['--- Summary ---', summaryHeader, ...summaryRows, '', '--- Trials ---', trialHeader, ...trialRows].join('\n');
+    const participant = UI.participantId() || '';
+    const sessionHeader = 'Participant_ID,Base_Threshold_dB';
+    const sessionRow = [participant, baseThresholdDB == null ? '' : baseThresholdDB].join(',');
+    const csv = [
+        '--- Session ---', sessionHeader, sessionRow, '',
+        '--- Summary ---', summaryHeader, ...summaryRows, '',
+        '--- Trials ---', trialHeader, ...trialRows
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     link.href = URL.createObjectURL(blob);
-    link.download = `session_${stamp}.csv`;
+    link.download = participant ? `session_${participant}_${stamp}.csv` : `session_${stamp}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

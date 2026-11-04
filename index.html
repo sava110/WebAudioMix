@@ -18,6 +18,20 @@
         <div id="stepper" class="stepper" data-current="home"></div>
 
         <div class="panel">
+            <h3>被験者ID</h3>
+            <p class="instruction">
+                実験を始める前に実験者が入力します。ID は CSV のファイル名と中身に記録されます。
+                被験者が替わったら新しい ID を入力してください。前の被験者の聴力測定の値は消えます。
+            </p>
+            <form id="participantForm" class="id-form">
+                <input id="participantInput" type="text" placeholder="例：T03" maxlength="20"
+                       autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="被験者ID">
+                <button type="submit" class="btn-primary">設定する</button>
+            </form>
+            <p id="participantStatus" class="instruction" style="margin-top:10px;"></p>
+        </div>
+
+        <div class="panel">
             <div class="split">
                 <div>
                     <h3>はじめに操作ガイドを確認してください</h3>
@@ -53,7 +67,7 @@
                     <span class="menu-head"><span class="menu-step">STEP 3</span><span class="tag" data-done="game">被験者が実施</span></span>
                     <span class="menu-art" data-art="dual"></span>
                     <span class="menu-name">本番セッション</span>
-                    <span class="menu-desc">雑音下で打鍵しながら提示音に反応します。休憩を挟んで全8課題、所要約25分。</span>
+                    <span class="menu-desc">雑音下で打鍵しながら提示音に反応します。本番前後の単独課題を含めて全7課題、休憩を挟んで所要約25分。</span>
                 </button>
             </div>
         </div>
@@ -100,6 +114,31 @@
 
     <script src="js/ui.js"></script>
     <script>
+        const idForm = document.getElementById('participantForm');
+        const idInput = document.getElementById('participantInput');
+        const idStatus = document.getElementById('participantStatus');
+        const currentId = UI.participantId();
+        if (currentId) {
+            idInput.value = currentId;
+            idStatus.textContent = `現在の被験者ID：${currentId}`;
+        } else {
+            idStatus.textContent = 'まだ入力されていません。入力するまで聴力測定と本番には進めません。';
+        }
+        idForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const id = idInput.value.trim();
+            if (!UI.isValidParticipantId(id)) {
+                alert('ID は半角英数字・ハイフン・アンダーバーの20文字以内で入力してください。');
+                return;
+            }
+            if (currentId && currentId !== id
+                && !confirm(`被験者IDを ${currentId} から ${id} に替えます。${currentId} の聴力測定の値と進み具合は消えます。よろしいですか？`)) {
+                return;
+            }
+            UI.setParticipant(id);
+            location.reload();
+        });
+
         // 済んだ段階は印を変える。
         document.querySelectorAll('[data-done]').forEach((el) => {
             if (!UI.isDone(el.dataset.done)) return;

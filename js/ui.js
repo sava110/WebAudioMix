@@ -36,7 +36,6 @@ function waves(x, y, color = ACC, scale = 1) {
 
 const ART = {
     // 実験の全体像：雑音の中で打鍵しながら、提示音に反応する。
-    // 実験の全体像：雑音の中で打鍵しながら、提示音に反応する。
     overview: () => `
 <svg viewBox="0 0 300 150" role="img" aria-label="雑音の中で打鍵しながら提示音に反応する課題">
     <path d="M22 52 H36 L54 36 V84 L36 68 H22 Z" fill="${FILL}" stroke="${MUT}"
@@ -280,6 +279,16 @@ const UI_STEPS = [
     { key: 'game',      mark: '3', label: '本番セッション', href: 'game.html' }
 ];
 
+// 被験者ごとに持つ値。ID を替えたら消して、前の人の閾値を本番に持ち込まない。
+const PARTICIPANT_KEY = 'webaudiomix_participant_id';
+const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
+const PER_PARTICIPANT_KEYS = [
+    'userBaseThresholdDB',
+    'userBaseThresholdGain',
+    'webaudiomix_done_howto',
+    'webaudiomix_done_game'
+];
+
 const THEME_KEY = 'webaudiomix_theme';
 const THEME_ORDER = ['auto', 'light', 'dark'];
 const THEME_LABEL = { auto: '表示：自動', light: '表示：ライト', dark: '表示：ダーク' };
@@ -299,6 +308,31 @@ const UI = {
         } catch (e) {
             return false;
         }
+    },
+
+    participantId() {
+        try { return localStorage.getItem(PARTICIPANT_KEY); } catch (e) { return null; }
+    },
+
+    isValidParticipantId(id) {
+        return PARTICIPANT_PATTERN.test(id);
+    },
+
+    // 別の ID に替えたときだけ、前の被験者の測定値と進み具合を消す。
+    setParticipant(id) {
+        const prev = UI.participantId();
+        try {
+            if (prev !== id) PER_PARTICIPANT_KEYS.forEach((k) => localStorage.removeItem(k));
+            localStorage.setItem(PARTICIPANT_KEY, id);
+        } catch (e) { /* 保存できなければ CSV に ID が残らない */ }
+    },
+
+    // 測定と本番は ID がないと始めない。
+    requireParticipant() {
+        if (UI.participantId()) return true;
+        alert('被験者IDが入力されていません。トップページで入力してください。');
+        location.replace('index.html');
+        return false;
     },
 
     stepper(current) {

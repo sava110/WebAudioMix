@@ -35,13 +35,11 @@ const els = {
     resultValue: document.getElementById('resultValue'),
     stepCounter: document.getElementById('stepCounter'),
     stepBox: document.getElementById('stepBox'),
-    stepMeter: document.getElementById('stepMeter'),
-    // 試行回数表示用（任意でHTMLに追加してください）
-    trialInfo: document.getElementById('trialInfo') 
+    stepMeter: document.getElementById('stepMeter')
 };
 
-// --- 初期化ロジックは変更なし ---
 window.onload = async () => {
+    if (!UI.requireParticipant()) return;
     try {
         initAudio();
         await loadAudioFromPath(AUDIO_PATHS.noise);
