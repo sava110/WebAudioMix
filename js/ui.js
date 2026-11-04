@@ -273,7 +273,6 @@ const ICON = {
 // 進行バー
 // ==========================================
 const UI_STEPS = [
-    { key: 'howto',     mark: '0', label: '操作ガイド',     href: 'howto.html' },
     { key: 'calibrate', mark: '1', label: '音量校正',       href: 'calibrate.html' },
     { key: 'measure',   mark: '2', label: '聴力測定',       href: 'measure.html' },
     { key: 'game',      mark: '3', label: '本番セッション', href: 'game.html' }
@@ -285,7 +284,6 @@ const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
 const PER_PARTICIPANT_KEYS = [
     'userBaseThresholdDB',
     'userBaseThresholdGain',
-    'webaudiomix_done_howto',
     'webaudiomix_done_game'
 ];
 

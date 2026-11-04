@@ -29,85 +29,8 @@
                 <button type="submit" class="btn-primary">設定する</button>
             </form>
             <p id="participantStatus" class="instruction" style="margin-top:10px;"></p>
-        </div>
-
-        <div class="panel">
-            <div class="split">
-                <div>
-                    <h3>はじめに操作ガイドを確認してください</h3>
-                    <p class="instruction">
-                        各段階で何をするのかを、図で順に説明します。初めて参加する方は、必ず先に目を通してください。
-                        所要1〜2分で、音は再生されません。
-                    </p>
-                    <div class="btn-row" style="margin-top:18px;">
-                        <button onclick="location.href='howto.html'" class="btn-primary btn-big">操作ガイドを見る</button>
-                    </div>
-                </div>
-                <div class="art-stage"><span style="width:100%;max-width:360px" data-art="overview"></span></div>
-            </div>
-        </div>
-
-        <div class="panel">
-            <h3>実施手順</h3>
-            <p class="instruction" style="margin-bottom:16px;">上から順に実施します。STEP 1 は実験者が行います。</p>
-            <div class="menu-grid">
-                <button class="menu-card" onclick="location.href='calibrate.html'">
-                    <span class="menu-head"><span class="menu-step">STEP 1</span><span class="tag" data-done="calibrate">実験者が実施</span></span>
-                    <span class="menu-art" data-art="soundMeter"></span>
-                    <span class="menu-name">音量校正</span>
-                    <span class="menu-desc">騒音計で外部スピーカーの出力を測り、提示音が 60 dB になるよう PC 側の音量を調整します。</span>
-                </button>
-                <button class="menu-card" onclick="location.href='measure.html'">
-                    <span class="menu-head"><span class="menu-step">STEP 2</span><span class="tag" data-done="measure">被験者が実施</span></span>
-                    <span class="menu-art" data-art="listening"></span>
-                    <span class="menu-name">聴力測定</span>
-                    <span class="menu-desc">静寂下で提示音を段階的に大きくし、聞こえ始める音圧（閾値）を測定します。所要約3分。</span>
-                </button>
-                <button class="menu-card" onclick="location.href='game.html'">
-                    <span class="menu-head"><span class="menu-step">STEP 3</span><span class="tag" data-done="game">被験者が実施</span></span>
-                    <span class="menu-art" data-art="dual"></span>
-                    <span class="menu-name">本番セッション</span>
-                    <span class="menu-desc">雑音下で打鍵しながら提示音に反応します。本番前後の単独課題を含めて全7課題、休憩を挟んで所要約25分。</span>
-                </button>
-            </div>
-        </div>
-
-        <div class="cols-2">
-            <div class="panel flat">
-                <h3>実験者が準備する機材</h3>
-                <p class="instruction" style="margin-bottom:14px;">被験者による設定・操作は不要です。</p>
-                <div class="how-list">
-                    <div class="how-item">
-                        <span class="how-num">1</span>
-                        <span class="how-art" data-art="soundMeter"></span>
-                        <span class="how-text"><b>騒音計</b>
-                            <span class="small">マイクは被験者の頭部位置に設置します。校正は STEP 1 でのみ使用します。</span></span>
-                    </div>
-                    <div class="how-item">
-                        <span class="how-num">2</span>
-                        <span class="how-art" data-art="extSpeaker"></span>
-                        <span class="how-text"><b>外部スピーカー</b>
-                            <span class="small">提示音・雑音はすべて外部スピーカーから再生します。PC 内蔵スピーカーおよびイヤホンは使用しません。</span></span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="panel flat">
-                <h3>被験者が使うもの</h3>
-                <p class="instruction" style="margin-bottom:14px;">席についたら、以下だけ確認してください。</p>
-                <div class="how-list">
-                    <div class="how-item">
-                        <span class="how-num">1</span>
-                        <span class="how-art" data-art="spacebar"></span>
-                        <span class="how-text"><b>キーボード</b>
-                            <span class="small">音への回答はスペースキー、打鍵課題はローマ字入力です。日本語入力（IME）は OFF にしてください。</span></span>
-                    </div>
-                    <div class="how-item no-art">
-                        <span class="how-num">2</span>
-                        <span class="how-text"><b>姿勢・位置</b>
-                            <span class="small">校正時に合わせた位置から大きく動かないでください。スピーカーとの距離が変わると音圧が変わります。</span></span>
-                    </div>
-                </div>
+            <div class="btn-row end" style="margin-top:18px;">
+                <button id="btnBegin" class="btn-primary btn-big" disabled>STEP 1 音量校正へ</button>
             </div>
         </div>
     </div>
@@ -139,12 +62,9 @@
             location.reload();
         });
 
-        // 済んだ段階は印を変える。
-        document.querySelectorAll('[data-done]').forEach((el) => {
-            if (!UI.isDone(el.dataset.done)) return;
-            el.textContent = '完了';
-            el.className = 'tag ok';
-        });
+        const btnBegin = document.getElementById('btnBegin');
+        btnBegin.disabled = !currentId;
+        btnBegin.addEventListener('click', () => { location.href = 'calibrate.html'; });
     </script>
 </body>
 </html>
