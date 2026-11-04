@@ -79,10 +79,6 @@
                     <span class="label" id="progressLabel">進捗</span>
                     <span class="value" id="dispProgress">---</span>
                 </div>
-                <div class="stat-box">
-                    <span class="label">打鍵速度 (KPM)</span>
-                    <span class="value" id="dispKpm">0</span>
-                </div>
             </div>
             <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
 
@@ -117,27 +113,10 @@
         </div>
 
         <div id="resultPanel" class="panel hidden">
-            <h3 id="resultTitle">ブロック結果</h3>
-            <div class="result-list cols-2">
-                <div class="result-row">
-                    <span class="result-name">打鍵速度<span>1分あたりの打鍵数（KPM）</span></span>
-                    <strong id="resKpm">---</strong>
-                </div>
-                <div class="result-row">
-                    <span class="result-name">提示音への正答<span>提示回数のうち反応できた回数</span></span>
-                    <strong id="resHits">---</strong>
-                </div>
-                <div class="result-row">
-                    <span class="result-name">平均反応時間<span>提示から押鍵までの平均</span></span>
-                    <strong id="resRt">---</strong>
-                </div>
-                <div class="result-row sub">
-                    <span class="result-name">最後に正答した音圧<span>参考値。配分の指標には使用しません</span></span>
-                    <strong id="resLastDb">---</strong>
-                </div>
-            </div>
+            <h3 id="resultTitle">課題終了</h3>
+            <p class="instruction" style="margin-bottom:20px;">この課題は終了しました。準備ができたら「次へ」を押してください。</p>
             <div class="btn-row end">
-                <button id="btnDownloadCsv" class="btn-secondary">ここまでの CSV</button>
+                <button id="btnDownloadCsv" class="btn-secondary">ここまでの CSV（実験者用）</button>
                 <button id="btnNext" class="btn-primary btn-big">次へ</button>
             </div>
         </div>
@@ -148,9 +127,10 @@
                 <div>
                     <h3>セッション完了</h3>
                     <p class="instruction" style="margin-bottom:16px;">すべての課題が終了しました。実験者に申し出てください。</p>
-                    <div id="doneSummary" class="result-list"></div>
+                    <div id="doneSummary" class="result-list hidden"></div>
                     <div class="btn-row">
                         <button id="btnDownloadFinal" class="btn-primary">セッション CSV</button>
+                        <button id="btnShowSummary" class="btn-secondary">結果を表示（実験者用）</button>
                         <button onclick="location.reload()" class="btn-secondary">最初に戻る</button>
                     </div>
                 </div>

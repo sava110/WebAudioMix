@@ -315,6 +315,7 @@ const els = {
     btnNext: document.getElementById('btnNext'),
     btnDownloadCsv: document.getElementById('btnDownloadCsv'),
     btnDownloadFinal: document.getElementById('btnDownloadFinal'),
+    btnShowSummary: document.getElementById('btnShowSummary'),
     introTitle: document.getElementById('introTitle'),
     introArt: document.getElementById('introArt'),
     introPoint: document.getElementById('introPoint'),
@@ -331,16 +332,11 @@ const els = {
     phaseStep: document.getElementById('phaseStep'),
     progressLabel: document.getElementById('progressLabel'),
     dispProgress: document.getElementById('dispProgress'),
-    dispKpm: document.getElementById('dispKpm'),
     typingArea: document.getElementById('typingArea'),
     listenMessage: document.getElementById('listenMessage'),
     romajiDisplay: document.getElementById('romajiDisplay'),
     japaneseDisplay: document.getElementById('japaneseDisplay'),
     resultTitle: document.getElementById('resultTitle'),
-    resKpm: document.getElementById('resKpm'),
-    resHits: document.getElementById('resHits'),
-    resRt: document.getElementById('resRt'),
-    resLastDb: document.getElementById('resLastDb'),
     doneSummary: document.getElementById('doneSummary')
 };
 
@@ -433,6 +429,7 @@ els.btnBreakDone.addEventListener('click', () => {
 els.btnNext.addEventListener('click', advance);
 els.btnDownloadCsv.addEventListener('click', () => downloadCsv(false));
 els.btnDownloadFinal.addEventListener('click', () => downloadCsv(true));
+els.btnShowSummary.addEventListener('click', () => els.doneSummary.classList.toggle('hidden'));
 
 function advance() {
     phaseIndex += 1;
@@ -483,9 +480,9 @@ function startBlock() {
     els.dispProgress.parentElement.classList.toggle('hidden', !showProgress);
     els.progressFill.parentElement.classList.toggle('hidden', !showProgress);
     els.progressLabel.textContent = '残り時間';
-    // 本番では打鍵速度と操作の案内も出さない。画面に残すのはお題だけにする。
+    // 本番では操作の案内も出さない。画面に残すのはお題だけにする。
     const isDual = phase.kind === 'dual';
-    els.dispKpm.closest('.game-header').classList.toggle('hidden', isDual);
+    els.dispProgress.closest('.game-header').classList.toggle('hidden', isDual);
     els.playGuide.classList.toggle('hidden', isDual);
     setPlayGuide(phase);
     if (typingOn) nextWord();
@@ -684,26 +681,19 @@ function endBlock(aborted) {
     showBlockResult(summary);
 }
 
+// 成績は被験者に見せない。自分の成績を見ると、次の回で取り返そうとして努力の量が変わるため。
+// 数値は CSV と、セッション完了後の実験者用の表示にだけ出す。
 function showBlockResult(summary) {
     hideAll();
     els.resultPanel.classList.remove('hidden');
-    els.resultTitle.textContent = summary.aborted ? summary.title + '（中断）' : summary.title;
-    els.resKpm.textContent = summary.kind === 'sound' ? '—（打鍵なし）' : summary.kpm.toFixed(1);
-    if (summary.kind === 'typing') {
-        els.resHits.textContent = '—';
-        els.resRt.textContent = '—';
-        els.resLastDb.textContent = '—';
-    } else {
-        els.resHits.textContent = `${summary.hitCount} / ${summary.soundsPlayed}`;
-        els.resRt.textContent = summary.meanRt == null ? '—' : `${Math.round(summary.meanRt)} ms`;
-        els.resLastDb.textContent = summary.lastSuccessDB == null ? '—' : `${summary.lastSuccessDB} dB`;
-    }
+    els.resultTitle.textContent = summary.aborted ? summary.title + '（中断）' : summary.title + '：終了';
 }
 
 function showDone() {
     hideAll();
     UI.markDone('game');
     els.donePanel.classList.remove('hidden');
+    els.doneSummary.classList.add('hidden');
     els.doneSummary.innerHTML = sessionPhases.map((p) => {
         const kpmText = p.kind === 'sound' ? '打鍵なし' : `KPM ${p.kpm.toFixed(1)}`;
         const hitText = p.kind === 'typing' ? '' : `　正答 ${p.hitCount}/${p.soundsPlayed}`;
@@ -752,8 +742,6 @@ function checkTyping(key) {
 function updateHud() {
     if (!blockActive) return;
     const phase = currentPhase();
-    const elapsedMin = Math.max((performance.now() - blockStart) / 60000, 1 / 60);
-    els.dispKpm.textContent = phase.kind === 'sound' ? '—' : (keystrokes / elapsedMin).toFixed(1);
     if (phase.kind !== 'dual') {
         const left = Math.max(0, blockDeadline - performance.now());
         const sec = Math.ceil(left / 1000);
