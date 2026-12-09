@@ -15,16 +15,19 @@ const STEP_UP = 10;
 const MIN_DELAY = 2000;
 const MAX_DELAY = 12000;
 
-// STEP 2（静寂下の聴力測定）で保存した閾値。未測定なら null。
-function loadBaseThresholdDB() {
-    const db = parseFloat(localStorage.getItem('userBaseThresholdDB'));
+// STEP 2 で保存した閾値。未測定なら null。
+// userBaseThresholdDB は静寂下、userNoiseThresholdDB は雑音下（STEP 2b、換気扇 50 dB）。
+function loadThresholdDB(key) {
+    const db = parseFloat(localStorage.getItem(key));
     return Number.isFinite(db) ? db : null;
 }
 
-// STEP 2 で確定した dB から始める。閾値 + 20 dB では被験者によって大きすぎる。
+// 本番と同じ雑音下で測った値から始める。静寂下の値で始めると、最初の数試行が雑音に埋もれる。
+// 雑音下が未測定なら静寂下の値、どちらもなければ 55 dB。
 function initialDB() {
-    if (baseThresholdDB === null) return FALLBACK_START_DB;
-    return Math.max(MIN_DB, Math.min(MAX_DB, baseThresholdDB));
+    const db = noiseThresholdDB !== null ? noiseThresholdDB : baseThresholdDB;
+    if (db === null) return FALLBACK_START_DB;
+    return Math.max(MIN_DB, Math.min(MAX_DB, db));
 }
 
 const PHASES = [
@@ -265,7 +268,8 @@ if (WORD_LIST.length !== 500 || new Set(WORD_LIST.map((word) => word.jp)).size !
 let audioCtx;
 let noiseBuffer = null;
 let noiseSource = null;
-let baseThresholdDB = loadBaseThresholdDB();
+let baseThresholdDB = loadThresholdDB('userBaseThresholdDB');
+let noiseThresholdDB = loadThresholdDB('userNoiseThresholdDB');
 
 let phaseIndex = -1;
 let blockActive = false;
@@ -791,8 +795,12 @@ function downloadCsv() {
         });
     });
     const participant = UI.participantId() || '';
-    const sessionHeader = 'Participant_ID,Base_Threshold_dB';
-    const sessionRow = [participant, baseThresholdDB == null ? '' : baseThresholdDB].join(',');
+    const sessionHeader = 'Participant_ID,Base_Threshold_dB,Noise_Threshold_dB';
+    const sessionRow = [
+        participant,
+        baseThresholdDB == null ? '' : baseThresholdDB,
+        noiseThresholdDB == null ? '' : noiseThresholdDB
+    ].join(',');
     const csv = [
         '--- Session ---', sessionHeader, sessionRow, '',
         '--- Summary ---', summaryHeader, ...summaryRows, '',

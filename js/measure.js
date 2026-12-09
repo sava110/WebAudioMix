@@ -1,5 +1,7 @@
 // ==========================================
-// 設定・変数
+// STEP 2：聴力測定
+// 静寂下 → 雑音下（STEP 2b、換気扇 50 dB）の順に、同じ上昇法で閾値を測る。
+// 雑音下の値を本番の開始音量に使う。2 つの差がその人のマスキング量になる。
 // ==========================================
 const AUDIO_PATHS = {
     noise: 'assets/noise/kankisen.wav'
@@ -7,15 +9,40 @@ const AUDIO_PATHS = {
 
 const TARGET_FREQ = TONE.FREQ;
 const TARGET_TYPE = TONE.TYPE;
+const NOISE_DB = 50;   // 本番（game.js）と同じ
+
+// 条件ごとの違い。上限は、静寂下は従来どおり 60 dB、雑音下は本番の上限と同じ 80 dB。
+const CONDITIONS = {
+    quiet: {
+        label: '静寂下',
+        maxDB: 60,
+        leadMs: 2000,
+        storageKey: 'userBaseThresholdDB',
+        lead: '静寂下で提示音を段階的に大きくし、聞こえ始める音圧（閾値）を測定します。続けて、換気扇の音を流した中で同じ測定をします。所要は合わせて約6分です。',
+        note: '開始後2秒で1回目が鳴ります。測定中は室内を静かに保ってください。'
+    },
+    noise: {
+        label: '雑音下',
+        maxDB: 80,
+        // 換気扇の音に慣れてから 1 回目を鳴らす
+        leadMs: 5000,
+        storageKey: 'userNoiseThresholdDB',
+        lead: '換気扇の音を流した中で、静寂下と同じ測定をします。換気扇の音は測定が終わるまで流れ続けます。',
+        note: '開始と同時に換気扇の音が流れ、5秒後に1回目の提示音が鳴ります。換気扇の音には反応しないでください。'
+    }
+};
 
 let audioCtx;
+let noiseBuffer = null;
+let noiseSource = null;
 let currentVol = 0;
 let isMeasuring = false;
+let condition = 'quiet';
+let quietResultDB = null;
 
 let currentDB = 0;
 const DB_STEP = 5;
 const MIN_DB = 0;
-const REF_DB = 60;
 const TONE_DURATION = 0.5;
 const PAUSE_DURATION = 1.0;
 const DROP_DB = DB_STEP * 3;
@@ -29,21 +56,31 @@ let respondedThisTone = false;
 const els = {
     loadingPanel: document.getElementById('loadingPanel'),
     measurePanel: document.getElementById('measurePanel'),
+    interPanel: document.getElementById('interPanel'),
     resultPanel: document.getElementById('resultPanel'),
     statusBox: document.getElementById('statusBox'),
     btnStartMeasure: document.getElementById('btnStartMeasure'),
-    resultValue: document.getElementById('resultValue'),
+    btnToNoise: document.getElementById('btnToNoise'),
+    quietValue: document.getElementById('quietValue'),
+    interQuietValue: document.getElementById('interQuietValue'),
+    noiseValue: document.getElementById('noiseValue'),
+    maskValue: document.getElementById('maskValue'),
     stepCounter: document.getElementById('stepCounter'),
     stepBox: document.getElementById('stepBox'),
-    stepMeter: document.getElementById('stepMeter')
+    stepMeter: document.getElementById('stepMeter'),
+    lead: document.getElementById('measureLead'),
+    note: document.getElementById('measureNote'),
+    conditionTag: document.getElementById('conditionTag'),
+    stepLabel: document.getElementById('stepLabel')
 };
 
 window.onload = async () => {
     if (!UI.requireParticipant()) return;
     try {
         initAudio();
-        await loadAudioFromPath(AUDIO_PATHS.noise);
+        noiseBuffer = await loadAudioFromPath(AUDIO_PATHS.noise);
         els.loadingPanel.classList.add('hidden');
+        setCondition('quiet');
         els.measurePanel.classList.remove('hidden');
     } catch (err) {
         els.loadingPanel.innerHTML = '<h3>音声ファイルを読み込めませんでした</h3>'
@@ -62,10 +99,54 @@ async function loadAudioFromPath(path) {
     return await audioCtx.decodeAudioData(arrayBuffer);
 }
 
+function maxDB() {
+    return CONDITIONS[condition].maxDB;
+}
+
+function setCondition(key) {
+    condition = key;
+    const c = CONDITIONS[key];
+    if (els.lead) els.lead.textContent = c.lead;
+    if (els.note) els.note.textContent = c.note;
+    if (els.conditionTag) els.conditionTag.textContent = `${key === 'quiet' ? '1' : '2'}/2　${c.label}`;
+    if (els.stepLabel) els.stepLabel.textContent = '提示音の段階（上昇中）';
+    els.statusBox.textContent = '「測定開始」を押すと始まります';
+    els.statusBox.className = 'status-box';
+    els.btnStartMeasure.disabled = false;
+    els.btnStartMeasure.textContent = '測定開始';
+    if (els.stepBox) els.stepBox.style.display = 'block';
+    showStep(MIN_DB);
+}
+
+// ==========================================
+// 雑音（換気扇）
+// ==========================================
+function playNoiseLoop() {
+    stopNoise();
+    noiseSource = audioCtx.createBufferSource();
+    noiseSource.buffer = noiseBuffer;
+    noiseSource.loop = true;
+    const gain = audioCtx.createGain();
+    gain.gain.value = TONE.noiseDbToGain(NOISE_DB);
+    noiseSource.connect(gain).connect(audioCtx.destination);
+    noiseSource.start();
+}
+
+function stopNoise() {
+    if (!noiseSource) return;
+    try { noiseSource.stop(); } catch (e) { /* already stopped */ }
+    noiseSource = null;
+}
+
 // ==========================================
 // 閾値測定ロジック
 // ==========================================
 els.btnStartMeasure.addEventListener('click', startMeasurement);
+els.btnToNoise.addEventListener('click', () => {
+    els.interPanel.classList.add('hidden');
+    setCondition('noise');
+    els.measurePanel.classList.remove('hidden');
+});
 
 async function startMeasurement() {
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -80,13 +161,18 @@ async function startMeasurement() {
     if (document.activeElement) document.activeElement.blur();
 
     if (els.stepBox) els.stepBox.style.display = "block";
-    if (els.stepCounter) els.stepCounter.textContent = "1";
     showStep(MIN_DB);
 
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (condition === 'noise') {
+        playNoiseLoop();
+        els.statusBox.textContent = "換気扇の音を再生中　－　まもなく提示音が始まります";
+        els.statusBox.className = "status-box";
+    }
+
+    await new Promise(resolve => setTimeout(resolve, CONDITIONS[condition].leadMs));
     if (!isMeasuring) return;
 
-    while (isMeasuring && currentDB <= REF_DB) {
+    while (isMeasuring && currentDB <= maxDB()) {
         respondedThisTone = false;
         acceptingResponse = true;
         showStep(currentDB);
@@ -110,7 +196,7 @@ async function startMeasurement() {
         if (restartFrom !== null) {
             currentDB = clampDb(restartFrom);
             restartFrom = null;
-        } else if (currentDB >= REF_DB) {
+        } else if (currentDB >= maxDB()) {
             abortAtCeiling();
             break;
         } else {
@@ -121,12 +207,12 @@ async function startMeasurement() {
 }
 
 function clampDb(db) {
-    return Math.max(MIN_DB, Math.min(REF_DB, db));
+    return Math.max(MIN_DB, Math.min(maxDB(), db));
 }
 
 function showStep(db) {
     const step = Math.max(1, (db / DB_STEP) + 1);
-    const total = (REF_DB / DB_STEP) + 1;
+    const total = (maxDB() / DB_STEP) + 1;
     if (els.stepCounter) els.stepCounter.textContent = String(step);
     // 何段目かを目でも分かるようにする。
     if (els.stepMeter) {
@@ -139,13 +225,14 @@ function abortAtCeiling() {
     isMeasuring = false;
     acceptingResponse = false;
     restartFrom = null;
-    els.statusBox.innerHTML = "上限の 60 dB まで上昇しましたが、反応がありませんでした。測定を中断します。"
+    stopNoise();
+    els.statusBox.innerHTML = `上限の ${maxDB()} dB まで上昇しましたが、反応がありませんでした。測定を中断します。`
         + '<span class="instruction" style="display:block;font-size:0.84rem;font-weight:400;">'
         + "スピーカーの出力とスペースキーの動作を確認し、実験者に申し出てください。</span>";
     els.statusBox.className = "status-box is-error";
     if (els.stepBox) els.stepBox.style.display = "none";
     els.btnStartMeasure.disabled = false;
-    els.btnStartMeasure.textContent = "もう一度測定する";
+    els.btnStartMeasure.textContent = `${CONDITIONS[condition].label}の測定をやり直す`;
 }
 
 function playTone(volume, duration) {
@@ -170,21 +257,34 @@ function playTone(volume, duration) {
 // ==========================================
 function finishMeasurement() {
     isMeasuring = false;
-    saveAndShowResult(currentDB);
+    acceptingResponse = false;
+    stopNoise();
+    const db = currentDB;
+    localStorage.setItem(CONDITIONS[condition].storageKey, db);
+
+    if (condition === 'quiet') {
+        quietResultDB = db;
+        // 雑音下を測り直す前の古い値を本番に持ち込まない
+        localStorage.removeItem(CONDITIONS.noise.storageKey);
+        localStorage.setItem('userBaseThresholdGain', TONE.dbToGain(db));
+        els.interQuietValue.textContent = `${db} dB`;
+        els.measurePanel.classList.add('hidden');
+        els.interPanel.classList.remove('hidden');
+        return;
+    }
+
+    showResult(quietResultDB, db);
 }
 
-function saveAndShowResult(db) {
-    const finalGain = TONE.dbToGain(db);
-
-    localStorage.setItem('userBaseThresholdDB', db);
-    localStorage.setItem('userBaseThresholdGain', finalGain);
-
+function showResult(quietDB, noiseDB) {
     els.statusBox.textContent = "測定完了";
     els.statusBox.className = "status-box is-ok";
     if (els.stepBox) els.stepBox.style.display = "none";
 
-    const finalStep = (db / DB_STEP) + 1;
-    els.resultValue.innerHTML = `${db} dB　<span style="font-size:0.72rem;" class="instruction">（第 ${finalStep} 段）</span>`;
+    els.quietValue.textContent = `${quietDB} dB`;
+    els.noiseValue.textContent = `${noiseDB} dB`;
+    const mask = noiseDB - quietDB;
+    els.maskValue.textContent = `${mask >= 0 ? '+' : ''}${mask} dB`;
 
     els.measurePanel.classList.add('hidden');
     els.resultPanel.classList.remove('hidden');
@@ -205,3 +305,6 @@ document.addEventListener('keydown', (e) => {
     lastKeyPressedDB = currentDB;
     restartFrom = Math.max(MIN_DB, currentDB - DROP_DB);
 });
+
+// ページを離れるときに換気扇を止める
+window.addEventListener('pagehide', stopNoise);

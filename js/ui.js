@@ -284,6 +284,7 @@ const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
 const PER_PARTICIPANT_KEYS = [
     'userBaseThresholdDB',
     'userBaseThresholdGain',
+    'userNoiseThresholdDB',
     'webaudiomix_done_game'
 ];
 
@@ -301,7 +302,11 @@ const UI = {
 
     isDone(key) {
         try {
-            if (key === 'measure') return localStorage.getItem('userBaseThresholdDB') !== null;
+            // 静寂下と雑音下（STEP 2b）の両方がそろって完了
+            if (key === 'measure') {
+                return localStorage.getItem('userBaseThresholdDB') !== null
+                    && localStorage.getItem('userNoiseThresholdDB') !== null;
+            }
             return localStorage.getItem(`webaudiomix_done_${key}`) === '1';
         } catch (e) {
             return false;
