@@ -1,6 +1,8 @@
 // ==========================================
 // STEP 2：聴力測定
 // 静寂下 → 雑音下（STEP 2b、換気扇 50 dB）の順に、同じ上昇法で閾値を測る。
+// 手順は Hughson-Westlake 法：反応で 10 dB 下げ、無反応で 5 dB 上げる。
+// 上昇中の反応だけを数え、2 回以上かつ半数以上反応した音圧を閾値にする。
 // 雑音下の値を本番の開始音量に使う。2 つの差がその人のマスキング量になる。
 // ==========================================
 const AUDIO_PATHS = {
@@ -43,12 +45,16 @@ let quietResultDB = null;
 let currentDB = 0;
 const DB_STEP = 5;
 const MIN_DB = 0;
-const TONE_DURATION = 0.5;
-const PAUSE_DURATION = 1.0;
-const DROP_DB = DB_STEP * 3;
+const TONE_DURATION = 1.0;
+// 次の音を予測できないよう、音のあとの無音は毎回この範囲で変える（秒）
+const PAUSE_MIN = 1.0;
+const PAUSE_MAX = 2.5;
+const DROP_DB = 10;
 
-// 同じ音量で2回押されたときだけ確定する
-let lastKeyPressedDB = null;
+// 上昇中の呈示だけを音圧ごとに数える。下げた直後の音は上昇に含めない
+let ascentHits = {};
+let ascentMisses = {};
+let isAscending = true;
 let restartFrom = null;
 let acceptingResponse = false;
 let respondedThisTone = false;
@@ -65,13 +71,9 @@ const els = {
     interQuietValue: document.getElementById('interQuietValue'),
     noiseValue: document.getElementById('noiseValue'),
     maskValue: document.getElementById('maskValue'),
-    stepCounter: document.getElementById('stepCounter'),
-    stepBox: document.getElementById('stepBox'),
-    stepMeter: document.getElementById('stepMeter'),
     lead: document.getElementById('measureLead'),
     note: document.getElementById('measureNote'),
-    conditionTag: document.getElementById('conditionTag'),
-    stepLabel: document.getElementById('stepLabel')
+    conditionTag: document.getElementById('conditionTag')
 };
 
 window.onload = async () => {
@@ -109,13 +111,10 @@ function setCondition(key) {
     if (els.lead) els.lead.textContent = c.lead;
     if (els.note) els.note.textContent = c.note;
     if (els.conditionTag) els.conditionTag.textContent = `${key === 'quiet' ? '1' : '2'}/2　${c.label}`;
-    if (els.stepLabel) els.stepLabel.textContent = '提示音の段階（上昇中）';
     els.statusBox.textContent = '「測定開始」を押すと始まります';
     els.statusBox.className = 'status-box';
     els.btnStartMeasure.disabled = false;
     els.btnStartMeasure.textContent = '測定開始';
-    if (els.stepBox) els.stepBox.style.display = 'block';
-    showStep(MIN_DB);
 }
 
 // ==========================================
@@ -153,54 +152,51 @@ async function startMeasurement() {
 
     isMeasuring = true;
     currentDB = MIN_DB;
-    lastKeyPressedDB = null;
+    ascentHits = {};
+    ascentMisses = {};
+    isAscending = true;
     restartFrom = null;
     acceptingResponse = false;
     respondedThisTone = false;
     els.btnStartMeasure.disabled = true;
     if (document.activeElement) document.activeElement.blur();
 
-    if (els.stepBox) els.stepBox.style.display = "block";
-    showStep(MIN_DB);
+    els.statusBox.textContent = "測定中　－　聞こえたらスペースキー";
+    els.statusBox.className = "status-box";
 
     if (condition === 'noise') {
         playNoiseLoop();
         els.statusBox.textContent = "換気扇の音を再生中　－　まもなく提示音が始まります";
-        els.statusBox.className = "status-box";
     }
 
     await new Promise(resolve => setTimeout(resolve, CONDITIONS[condition].leadMs));
     if (!isMeasuring) return;
+    els.statusBox.textContent = "測定中　－　聞こえたらスペースキー";
 
     while (isMeasuring && currentDB <= maxDB()) {
         respondedThisTone = false;
         acceptingResponse = true;
-        showStep(currentDB);
-
-        els.statusBox.textContent = "再生中　－　聞こえたらスペースキー";
-        els.statusBox.className = "status-box is-playing";
-
         currentVol = TONE.dbToGain(currentDB);
 
         if (!isMeasuring) break;
         await playTone(currentVol, TONE_DURATION);
 
         if (!isMeasuring) break;
-        els.statusBox.textContent = "待機中";
-        els.statusBox.className = "status-box";
-
-        await new Promise(resolve => setTimeout(resolve, PAUSE_DURATION * 1000));
+        await new Promise(resolve => setTimeout(resolve, (PAUSE_MIN + Math.random() * (PAUSE_MAX - PAUSE_MIN)) * 1000));
         acceptingResponse = false;
         if (!isMeasuring) break;
 
         if (restartFrom !== null) {
             currentDB = clampDb(restartFrom);
             restartFrom = null;
+            isAscending = false;
         } else if (currentDB >= maxDB()) {
             abortAtCeiling();
             break;
         } else {
+            ascentMisses[currentDB] = (ascentMisses[currentDB] || 0) + 1;
             currentDB = clampDb(currentDB + DB_STEP);
+            isAscending = true;
         }
     }
     acceptingResponse = false;
@@ -208,17 +204,6 @@ async function startMeasurement() {
 
 function clampDb(db) {
     return Math.max(MIN_DB, Math.min(maxDB(), db));
-}
-
-function showStep(db) {
-    const step = Math.max(1, (db / DB_STEP) + 1);
-    const total = (maxDB() / DB_STEP) + 1;
-    if (els.stepCounter) els.stepCounter.textContent = String(step);
-    // 何段目かを目でも分かるようにする。
-    if (els.stepMeter) {
-        els.stepMeter.innerHTML = Array.from({ length: total },
-            (_, i) => `<i class="${i < step ? 'on' : ''}"></i>`).join('');
-    }
 }
 
 function abortAtCeiling() {
@@ -230,7 +215,6 @@ function abortAtCeiling() {
         + '<span class="instruction" style="display:block;font-size:0.84rem;font-weight:400;">'
         + "スピーカーの出力とスペースキーの動作を確認し、実験者に申し出てください。</span>";
     els.statusBox.className = "status-box is-error";
-    if (els.stepBox) els.stepBox.style.display = "none";
     els.btnStartMeasure.disabled = false;
     els.btnStartMeasure.textContent = `${CONDITIONS[condition].label}の測定をやり直す`;
 }
@@ -279,7 +263,6 @@ function finishMeasurement() {
 function showResult(quietDB, noiseDB) {
     els.statusBox.textContent = "測定完了";
     els.statusBox.className = "status-box is-ok";
-    if (els.stepBox) els.stepBox.style.display = "none";
 
     els.quietValue.textContent = `${quietDB} dB`;
     els.noiseValue.textContent = `${noiseDB} dB`;
@@ -298,11 +281,15 @@ document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || !isMeasuring || !acceptingResponse || respondedThisTone) return;
     e.preventDefault();
     respondedThisTone = true;
-    if (lastKeyPressedDB === currentDB) {
-        finishMeasurement();
-        return;
+    // 下限ではそれ以上下げられないので、下げた直後でも数える
+    if (isAscending || currentDB === MIN_DB) {
+        const hits = (ascentHits[currentDB] || 0) + 1;
+        ascentHits[currentDB] = hits;
+        if (hits >= 2 && hits >= (ascentMisses[currentDB] || 0)) {
+            finishMeasurement();
+            return;
+        }
     }
-    lastKeyPressedDB = currentDB;
     restartFrom = Math.max(MIN_DB, currentDB - DROP_DB);
 });
 

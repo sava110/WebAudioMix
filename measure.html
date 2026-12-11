@@ -31,7 +31,7 @@
                             <span class="how-num">1</span>
                             <span class="how-art" data-art="beep"></span>
                             <span class="how-text"><b>小さい音から始まります</b>
-                                <span class="small">提示音が約1.5秒間隔で鳴り、1回ごとに 5 dB ずつ大きくなります。</span></span>
+                                <span class="small">1秒間の提示音が不規則な間隔で鳴り、少しずつ大きくなります。</span></span>
                         </div>
                         <div class="how-item">
                             <span class="how-num">2</span>
@@ -42,8 +42,8 @@
                         <div class="how-item">
                             <span class="how-num">3</span>
                             <span class="how-art" data-art="check"></span>
-                            <span class="how-text"><b>同じ音圧で2回反応すると終了</b>
-                                <span class="small">押すと音圧が下がり、再び上昇します。これを繰り返します。</span></span>
+                            <span class="how-text"><b>何回か繰り返して終了</b>
+                                <span class="small">押すと音が小さくなり、再び大きくなります。閾値が決まると自動で終わります。</span></span>
                         </div>
                     </div>
                     <p class="note" id="measureNote">開始後2秒で1回目が鳴ります。測定中は室内を静かに保ってください。</p>
@@ -52,11 +52,6 @@
                 <div>
                     <h3>測定　<span id="conditionTag" class="instruction" style="font-size:0.9rem;font-weight:400;">1/2　静寂下</span></h3>
                     <div class="status-box" id="statusBox">「測定開始」を押すと始まります</div>
-                    <div id="stepBox" class="big-step">
-                        <div class="big-step-label" id="stepLabel">提示音の段階（上昇中）</div>
-                        <div id="stepCounter" class="big-step-value">1</div>
-                        <div id="stepMeter" class="big-step-meter"></div>
-                    </div>
                     <button id="btnStartMeasure" class="btn-primary btn-big btn-block">測定開始</button>
                 </div>
             </div>
