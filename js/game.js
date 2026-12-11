@@ -6,14 +6,15 @@ const NOISE_FILE_PATH = 'assets/noise/kankisen.wav';
 const NOISE_DB = 50;
 const RESPONSE_WINDOW = 2000;
 const BLOCK_MS = 60 * 1000;
-const DUAL_TRIALS = 20;
+// 間隔を 2〜6 秒にしたので、1 ブロック約 3 分のまま 30 回にした（以前は 2〜12 秒・20 回）
+const DUAL_TRIALS = 30;
 const FALLBACK_START_DB = 55;
 const MAX_DB = 80;
 const MIN_DB = 0;
 const STEP_DOWN = 5;
 const STEP_UP = 10;
 const MIN_DELAY = 2000;
-const MAX_DELAY = 12000;
+const MAX_DELAY = 6000;
 
 // STEP 2 で保存した閾値。未測定なら null。
 // userBaseThresholdDB は静寂下、userNoiseThresholdDB は雑音下（STEP 2b、換気扇 50 dB）。
@@ -33,11 +34,11 @@ function initialDB() {
 const PHASES = [
     { id: 'pre_typing', kind: 'typing', title: '本番前：打鍵のみ（1分）', icon: 'key', short: '打鍵<br>1分' },
     { id: 'pre_sound', kind: 'sound', title: '本番前：聴取のみ（1分）', icon: 'sound', short: '聴取<br>1分' },
-    { id: 'dual_1', kind: 'dual', title: '本番 1ブロック目（提示音20回）', icon: 'both', short: '本番<br>1' },
+    { id: 'dual_1', kind: 'dual', title: `本番 1ブロック目（提示音${DUAL_TRIALS}回）`, icon: 'both', short: '本番<br>1' },
     { id: 'break_1', kind: 'break', title: '休憩', icon: 'rest', short: '休憩' },
-    { id: 'dual_2', kind: 'dual', title: '本番 2ブロック目（提示音20回）', icon: 'both', short: '本番<br>2' },
+    { id: 'dual_2', kind: 'dual', title: `本番 2ブロック目（提示音${DUAL_TRIALS}回）`, icon: 'both', short: '本番<br>2' },
     { id: 'break_2', kind: 'break', title: '休憩', icon: 'rest', short: '休憩' },
-    { id: 'dual_3', kind: 'dual', title: '本番 3ブロック目（提示音20回）', icon: 'both', short: '本番<br>3' },
+    { id: 'dual_3', kind: 'dual', title: `本番 3ブロック目（提示音${DUAL_TRIALS}回）`, icon: 'both', short: '本番<br>3' },
     { id: 'break_3', kind: 'break', title: '休憩', icon: 'rest', short: '休憩' },
     { id: 'post_typing', kind: 'typing', title: '本番後：打鍵のみ（1分）', icon: 'key', short: '打鍵<br>1分' },
     { id: 'post_sound', kind: 'sound', title: '本番後：聴取のみ（1分）', icon: 'sound', short: '聴取<br>1分' }
@@ -46,13 +47,13 @@ const PHASES = [
 const INTRO = {
     typing: '提示音は鳴りません。画面に表示される語を、ローマ字で1分間入力し続けてください。',
     sound: '打鍵はありません。雑音の中で提示音が鳴ったら、スペースキーを押してください。1分で終了します。',
-    dual: '打鍵を続けながら、提示音に気づいたらスペースキーを押してください。提示音が20回鳴った時点で終了します。'
+    dual: `打鍵を続けながら、提示音に気づいたらスペースキーを押してください。提示音が${DUAL_TRIALS}回鳴った時点で終了します。`
 };
 
 // 画面上でいちばん伝えたい1点。
 const INTRO_POINT = {
     typing: '同じ音であれば、si と shi のどちらの打ち方でも進みます。',
-    sound: '提示音の間隔は 2〜12 秒の範囲で毎回変わります。',
+    sound: `提示音の間隔は ${MIN_DELAY / 1000}〜${MAX_DELAY / 1000} 秒の範囲で毎回変わります。`,
     dual: '打鍵と聴取のどちらか一方に集中する必要はありません。'
 };
 
