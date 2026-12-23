@@ -1,9 +1,11 @@
 // ==========================================
 // STEP 2：聴力測定
-// 静寂下 → 雑音下（STEP 2b、換気扇 50 dB）の順に、同じ上昇法で閾値を測る。
-// 手順は Hughson-Westlake 法：反応で 10 dB 下げ、無反応で 5 dB 上げる。
-// 上昇中の反応だけを数え、2 回以上かつ半数以上反応した音圧を閾値にする。
-// 雑音下の値を本番の開始音量に使う。2 つの差がその人のマスキング量になる。
+// 静寂下 → 雑音下（STEP 2b、換気扇 50 dB）の順に、同じ手順で閾値を測る。
+// 手順は Hughson-Westlake 法（ASHA 2005、BSA 2018）：
+//   1. 慣らし：はっきり聞こえる音（familiarDB）から始め、反応がなければ 10 dB ずつ上げる
+//   2. 最初の反応から、反応するたびに 10 dB 下げ、無反応なら 5 dB 上げる
+//   3. 上昇中の反応だけを数え、2 回以上かつ半数以上反応した音圧を閾値にする
+// 雑音下の値 ＋ 5 dB を本番の提示音量（固定）に使う。2 つの差がその人のマスキング量になる。
 // ==========================================
 const AUDIO_PATHS = {
     noise: 'assets/noise/kankisen.wav'
@@ -13,19 +15,23 @@ const TARGET_FREQ = TONE.FREQ;
 const TARGET_TYPE = TONE.TYPE;
 const NOISE_DB = 50;   // 本番（game.js）と同じ
 
-// 条件ごとの違い。上限は、静寂下は従来どおり 60 dB、雑音下は本番の上限と同じ 80 dB。
+// 条件ごとの違い。上限はどちらも本番の上限と同じ 80 dB（静寂下は 12/22 まで 60 dB）。
+// familiarDB は慣らしの音。予備実験 T04〜T09 の静寂下の閾値（35〜45 dB）より上に置く。
+// 雑音下は換気扇 50 dB より 10 dB 上。ASHA の 30 dB HL 開始は dB HL の値なので、そのままは使えない。
 const CONDITIONS = {
     quiet: {
         label: '静寂下',
-        maxDB: 60,
+        maxDB: 80,
+        familiarDB: 50,
         leadMs: 2000,
         storageKey: 'userBaseThresholdDB',
-        lead: '静寂下で提示音を段階的に大きくし、聞こえ始める音圧（閾値）を測定します。続けて、換気扇の音を流した中で同じ測定をします。所要は合わせて約6分です。',
+        lead: '静寂下で、聞こえ始める音圧（閾値）を測定します。続けて、換気扇の音を流した中で同じ測定をします。所要は合わせて約6分です。',
         note: '開始後2秒で1回目が鳴ります。測定中は室内を静かに保ってください。'
     },
     noise: {
         label: '雑音下',
         maxDB: 80,
+        familiarDB: 60,
         // 換気扇の音に慣れてから 1 回目を鳴らす
         leadMs: 5000,
         storageKey: 'userNoiseThresholdDB',
@@ -50,11 +56,15 @@ const TONE_DURATION = 1.0;
 const PAUSE_MIN = 1.0;
 const PAUSE_MAX = 2.5;
 const DROP_DB = 10;
+// 慣らしの音が聞こえないときの上げ幅（ASHA：無反応なら 10 dB ずつ上げる）
+const FAMILIAR_STEP_DB = 10;
 
 // 上昇中の呈示だけを音圧ごとに数える。下げた直後の音は上昇に含めない
 let ascentHits = {};
 let ascentMisses = {};
-let isAscending = true;
+let isAscending = false;
+// 最初の反応までは慣らし。慣らし中の反応・無反応は閾値の判定に数えない
+let familiarizing = true;
 let restartFrom = null;
 let acceptingResponse = false;
 let respondedThisTone = false;
@@ -151,10 +161,11 @@ async function startMeasurement() {
     if (audioCtx.state === 'suspended') audioCtx.resume();
 
     isMeasuring = true;
-    currentDB = MIN_DB;
+    currentDB = CONDITIONS[condition].familiarDB;
     ascentHits = {};
     ascentMisses = {};
-    isAscending = true;
+    isAscending = false;
+    familiarizing = true;
     restartFrom = null;
     acceptingResponse = false;
     respondedThisTone = false;
@@ -193,8 +204,11 @@ async function startMeasurement() {
         } else if (currentDB >= maxDB()) {
             abortAtCeiling();
             break;
+        } else if (familiarizing) {
+            currentDB = clampDb(currentDB + FAMILIAR_STEP_DB);
         } else {
-            ascentMisses[currentDB] = (ascentMisses[currentDB] || 0) + 1;
+            // 下げた直後の無反応は上昇中の呈示ではないので数えない
+            if (isAscending) ascentMisses[currentDB] = (ascentMisses[currentDB] || 0) + 1;
             currentDB = clampDb(currentDB + DB_STEP);
             isAscending = true;
         }
@@ -281,8 +295,11 @@ document.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' || !isMeasuring || !acceptingResponse || respondedThisTone) return;
     e.preventDefault();
     respondedThisTone = true;
+    // 慣らしの音への反応は数えず、そこから 10 dB ずつ下げ始める
+    if (familiarizing) {
+        familiarizing = false;
     // 下限ではそれ以上下げられないので、下げた直後でも数える
-    if (isAscending || currentDB === MIN_DB) {
+    } else if (isAscending || currentDB === MIN_DB) {
         const hits = (ascentHits[currentDB] || 0) + 1;
         ascentHits[currentDB] = hits;
         if (hits >= 2 && hits >= (ascentMisses[currentDB] || 0)) {
