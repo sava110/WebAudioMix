@@ -7,6 +7,8 @@ const status = document.getElementById('statusBox');
 // イベントリスナーの設定
 document.getElementById('btn60dB').addEventListener('click', () => startRefTone(60));
 document.getElementById('btn50dB').addEventListener('click', () => startRefTone(50));
+// 測定・本番の上限 80 dB でも比例して大きくなり、歪まないかを確かめる
+document.getElementById('btn80dB').addEventListener('click', () => startRefTone(80));
 document.getElementById('btnStop').addEventListener('click', stopTone);
 document.getElementById('btnNextStep').addEventListener('click', () => {
     stopTone();
