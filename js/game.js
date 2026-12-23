@@ -8,11 +8,13 @@ const RESPONSE_WINDOW = 2000;
 const BLOCK_MS = 60 * 1000;
 // 間隔を 2〜6 秒にしたので、1 ブロック約 3 分のまま 30 回にした（以前は 2〜12 秒・20 回）
 const DUAL_TRIALS = 30;
-const FALLBACK_START_DB = 55;
+const FALLBACK_PRESENT_DB = 55;
 const MAX_DB = 80;
 const MIN_DB = 0;
-const STEP_DOWN = 5;
-const STEP_UP = 10;
+// 提示音は全試行で同じ音量に固定する（上下法はやめた）。
+// 雑音下の閾値ちょうどだと正答率が 50% 前後になり、人によって床効果が出るため、少し上に置く。
+// 何 dB 上にするかは予備実験で、聴取のみの正答率が 80〜90% に入るかで決める。
+const PRESENT_OFFSET_DB = 5;
 const MIN_DELAY = 2000;
 const MAX_DELAY = 6000;
 
@@ -23,12 +25,12 @@ function loadThresholdDB(key) {
     return Number.isFinite(db) ? db : null;
 }
 
-// 本番と同じ雑音下で測った値から始める。静寂下の値で始めると、最初の数試行が雑音に埋もれる。
-// 雑音下が未測定なら静寂下の値、どちらもなければ 55 dB。
-function initialDB() {
+// 本番と同じ雑音下で測った値 ＋ PRESENT_OFFSET_DB に固定する。静寂下の値を基準にすると雑音に埋もれる。
+// 雑音下が未測定なら静寂下の値を基準にし、どちらもなければ 55 dB。
+function presentDB() {
     const db = noiseThresholdDB !== null ? noiseThresholdDB : baseThresholdDB;
-    if (db === null) return FALLBACK_START_DB;
-    return Math.max(MIN_DB, Math.min(MAX_DB, db));
+    if (db === null) return FALLBACK_PRESENT_DB;
+    return Math.max(MIN_DB, Math.min(MAX_DB, db + PRESENT_OFFSET_DB));
 }
 
 const PHASES = [
@@ -278,7 +280,7 @@ let isWaitingForResponse = false;
 let responseLock = false;
 let stopAfterCurrent = false;
 
-let currentDB = initialDB();
+let currentDB = presentDB();
 let soundsPlayed = 0;
 let keystrokes = 0;
 let blockStart = 0;
@@ -286,7 +288,7 @@ let blockDeadline = 0;
 let soundStartTime = 0;
 // 鳴っている提示音。参照がないと Safari などで GC に回収され、途中で止まることがある。
 let activeTone = null;
-let lastSuccessDB = null;
+let falseAlarmCount = 0;
 let hitCount = 0;
 let hitRtSum = 0;
 
@@ -465,11 +467,11 @@ function startBlock() {
     stopAfterCurrent = false;
     soundsPlayed = 0;
     keystrokes = 0;
-    lastSuccessDB = null;
+    falseAlarmCount = 0;
     hitCount = 0;
     hitRtSum = 0;
     trialHistory = [];
-    currentDB = initialDB();
+    currentDB = presentDB();
     blockStart = performance.now();
     blockDeadline = blockStart + BLOCK_MS;
 
@@ -615,16 +617,15 @@ function handleHearingResult(outcome, reactionTime) {
         keystrokes
     });
 
+    // 音量は固定なので、成否で currentDB は変えない。
     if (outcome === 'success') {
         hitCount += 1;
         hitRtSum += reactionTime;
-        lastSuccessDB = presentedDb;
-        currentDB = Math.max(MIN_DB, currentDB - STEP_DOWN);
         holdAfterResponse(1000, afterResponse);
         return;
     }
 
-    currentDB = Math.min(MAX_DB, currentDB + STEP_UP);
+    if (outcome === 'false_alarm') falseAlarmCount += 1;
     holdAfterResponse(2000, afterResponse);
 }
 
@@ -678,8 +679,8 @@ function endBlock(aborted) {
         soundsPlayed,
         hitCount,
         meanRt: hitCount ? hitRtSum / hitCount : null,
-        startDB: phase.kind === 'typing' ? null : initialDB(),
-        lastSuccessDB,
+        presentDB: phase.kind === 'typing' ? null : currentDB,
+        falseAlarmCount,
         trials: trialHistory.slice()
     };
     sessionPhases.push(summary);
@@ -701,7 +702,7 @@ function showDone() {
     els.doneSummary.classList.add('hidden');
     els.doneSummary.innerHTML = sessionPhases.map((p) => {
         const kpmText = p.kind === 'sound' ? '打鍵なし' : `KPM ${p.kpm.toFixed(1)}`;
-        const hitText = p.kind === 'typing' ? '' : `　正答 ${p.hitCount}/${p.soundsPlayed}`;
+        const hitText = p.kind === 'typing' ? '' : `　正答 ${p.hitCount}/${p.soundsPlayed}　誤反応 ${p.falseAlarmCount}　${p.presentDB} dB`;
         return `<div class="result-row"><span class="result-name">${p.title}</span>`
              + `<strong style="font-size:1em;">${kpmText}${hitText}</strong></div>`;
     }).join('');
@@ -779,13 +780,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 function downloadCsv() {
-    const summaryHeader = 'Phase,Kind,Aborted,KPM,Keystrokes,Duration_ms,Sounds,Hits,Mean_RT_ms,Start_dB,Last_Success_dB_reference';
+    const summaryHeader = 'Phase,Kind,Aborted,KPM,Keystrokes,Duration_ms,Sounds,Hits,False_Alarms,Mean_RT_ms,Present_dB';
     const summaryRows = sessionPhases.map((p) => [
         p.id, p.kind, p.aborted, p.kpm.toFixed(2), p.keystrokes, Math.round(p.durationMs),
-        p.soundsPlayed, p.hitCount,
+        p.soundsPlayed, p.hitCount, p.falseAlarmCount,
         p.meanRt == null ? '' : p.meanRt.toFixed(2),
-        p.startDB == null ? '' : p.startDB,
-        p.lastSuccessDB == null ? '' : p.lastSuccessDB
+        p.presentDB == null ? '' : p.presentDB
     ].join(','));
     const trialHeader = 'Phase,Trial,Target_dB,Result,Reaction_Time_ms,Elapsed_ms,Keystrokes';
     const trialRows = [];
@@ -796,11 +796,12 @@ function downloadCsv() {
         });
     });
     const participant = UI.participantId() || '';
-    const sessionHeader = 'Participant_ID,Base_Threshold_dB,Noise_Threshold_dB';
+    const sessionHeader = 'Participant_ID,Base_Threshold_dB,Noise_Threshold_dB,Present_Offset_dB';
     const sessionRow = [
         participant,
         baseThresholdDB == null ? '' : baseThresholdDB,
-        noiseThresholdDB == null ? '' : noiseThresholdDB
+        noiseThresholdDB == null ? '' : noiseThresholdDB,
+        PRESENT_OFFSET_DB
     ].join(',');
     const csv = [
         '--- Session ---', sessionHeader, sessionRow, '',
